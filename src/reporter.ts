@@ -12,12 +12,13 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Returns true if unused assets exceed `maxKb` (default: 0, meaning any unused asset fails CI).
+ * Returns true if broken references exist OR unused assets exceed `maxKb`.
  */
 export function hasBlockingAssetIssues(
   result: AssetAuditResult,
   maxKb = 0
 ): boolean {
+  if (result.brokenReferences.length > 0) return true;
   if (result.unused.length === 0) return false;
   return result.totalUnusedBytes > maxKb * 1024;
 }
@@ -43,7 +44,9 @@ export function formatAssetReport(result: AssetAuditResult): string {
   const hasIssues =
     result.unused.length > 0 ||
     result.potentiallyDynamic.length > 0 ||
-    result.duplicates.length > 0;
+    result.duplicates.length > 0 ||
+    result.brokenReferences.length > 0 ||
+    result.oversized.length > 0;
 
   if (!hasIssues) {
     lines.push(pc.green("✔ No unused assets found. Everything looks clean!"));
@@ -123,6 +126,40 @@ export function formatAssetReport(result: AssetAuditResult): string {
     lines.push("");
   }
 
+  if (result.brokenReferences.length > 0) {
+    lines.push(
+      pc.bold(
+        pc.red(
+          `✖ Broken Asset References (${result.brokenReferences.length} missing file${
+            result.brokenReferences.length === 1 ? "" : "s"
+          })`
+        )
+      )
+    );
+    for (const item of result.brokenReferences) {
+      lines.push(
+        `  ${pc.red("•")} ${item.reference} ${pc.dim(`← ${item.file}:${item.line}`)}`
+      );
+    }
+    lines.push("");
+  }
+
+  if (result.oversized.length > 0) {
+    lines.push(
+      pc.bold(
+        pc.yellow(
+          `⚠ Oversized Assets (> ${result.warnSizeKb} KB — ${result.oversized.length} file${
+            result.oversized.length === 1 ? "" : "s"
+          })`
+        )
+      )
+    );
+    for (const asset of result.oversized) {
+      lines.push(`  ${pc.yellow("•")} ${asset.path}  ${pc.yellow(formatBytes(asset.size))}`);
+    }
+    lines.push("");
+  }
+
   if (result.unused.length > 0) {
     lines.push(
       pc.dim(
@@ -196,6 +233,20 @@ export function formatGitHubAnnotations(result: AssetAuditResult): string {
       `::warning file=${group.files[0]!.path}::Duplicate asset (${formatBytes(
         group.wastedBytes
       )} wasted across: ${paths}).`
+    );
+  }
+
+  for (const item of result.brokenReferences) {
+    lines.push(
+      `::error file=${item.file},line=${item.line}::Broken asset reference "${item.reference}" does not exist on disk.`
+    );
+  }
+
+  for (const asset of result.oversized) {
+    lines.push(
+      `::warning file=${asset.path}::Oversized asset (${formatBytes(
+        asset.size
+      )}) exceeds --warn-size threshold of ${result.warnSizeKb} KB.`
     );
   }
 

@@ -38,6 +38,27 @@ export interface DuplicateGroup {
   files: AssetFile[];
 }
 
+export interface BrokenAssetReference {
+  /** The referenced path as written in code (e.g. "/images/missing.png") */
+  reference: string;
+  /** POSIX-normalized source file where the reference appears */
+  file: string;
+  /** 1-based line number */
+  line: number;
+}
+
+export interface DeadAssetsConfig {
+  assetDirs?: string[];
+  extensions?: string[];
+  ignore?: string[];
+  ignoreDirs?: string[];
+  respectGitignore?: boolean;
+  detectDuplicates?: boolean;
+  checkBroken?: boolean;
+  warnSizeKb?: number;
+  maxKb?: number;
+}
+
 export interface AssetAuditOptions {
   /** Root directory of the project (default: process.cwd()) */
   rootDir?: string;
@@ -53,6 +74,10 @@ export interface AssetAuditOptions {
   respectGitignore?: boolean;
   /** Compute SHA-256 hashes to detect byte-identical duplicate assets (default: false) */
   detectDuplicates?: boolean;
+  /** Check for static asset references in code that do not exist on disk (default: false) */
+  checkBroken?: boolean;
+  /** Flag assets larger than this threshold in KB (default: 0 = disabled) */
+  warnSizeKb?: number;
 }
 
 export interface AssetAuditResult {
@@ -64,6 +89,9 @@ export interface AssetAuditResult {
   unused: AssetFile[];
   potentiallyDynamic: PotentiallyDynamicAsset[];
   duplicates: DuplicateGroup[];
+  brokenReferences: BrokenAssetReference[];
+  oversized: AssetFile[];
+  warnSizeKb: number;
   totalUnusedBytes: number;
   totalDuplicateWastedBytes: number;
 }
@@ -85,10 +113,13 @@ export interface DeleteResult {
 export interface ScanReferencesOptions {
   ignoreDirs?: string[];
   respectGitignore?: boolean;
+  checkBroken?: boolean;
+  assetExtensions?: Set<string>;
 }
 
 export interface ScanReferencesResult {
   scannedSourceFiles: number;
   referencesByAsset: Map<string, string[]>;
   dynamicPatterns: DynamicPatternMatch[];
+  brokenReferences: BrokenAssetReference[];
 }

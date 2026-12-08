@@ -6,6 +6,7 @@ import pkg from "../package.json" with { type: "json" };
 import { auditAssets } from "./analyzer.js";
 import { deleteUnusedAssets } from "./cleaner.js";
 import pc from "./colors.js";
+import { loadConfig } from "./config.js";
 import {
   formatAssetReport,
   formatDeleteReport,
@@ -27,6 +28,8 @@ ${pc.bold("Options:")}
       --ext <exts>        Comma-separated asset extensions (e.g. ".png,.svg,.webp")
       --ignore <items>    Comma-separated filenames or path substrings to ignore
       --duplicates        Also detect byte-identical duplicate assets via SHA-256
+      --check-broken      Flag static asset paths in code that do not exist on disk
+      --warn-size <kb>    Warn on assets larger than this size in KB
       --delete            Delete confirmed unused assets (skips potentially dynamic)
       --dry-run           Preview --delete without removing any files
       --force             Include potentially dynamic assets when using --delete
@@ -59,6 +62,8 @@ export function runCli(argv: string[] = process.argv.slice(2)): number {
         ext: { type: "string" },
         ignore: { type: "string" },
         duplicates: { type: "boolean", default: false },
+        "check-broken": { type: "boolean", default: false },
+        "warn-size": { type: "string" },
         delete: { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
         force: { type: "boolean", default: false },
@@ -102,21 +107,45 @@ export function runCli(argv: string[] = process.argv.slice(2)): number {
     return 1;
   }
 
+  const rootDir = resolve(typeof values.dir === "string" ? values.dir : process.cwd());
+
+  let fileConfig;
+  try {
+    fileConfig = loadConfig(rootDir);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(pc.red(`Error: ${msg}`));
+    return 1;
+  }
+
   const maxKb =
-    typeof values["max-kb"] === "string" ? Number(values["max-kb"]) : 0;
+    typeof values["max-kb"] === "string"
+      ? Number(values["max-kb"])
+      : (fileConfig.maxKb ?? 0);
   if (Number.isNaN(maxKb) || maxKb < 0) {
     console.error(pc.red(`Error: --max-kb must be a non-negative number.`));
     return 1;
   }
 
-  const rootDir = resolve(typeof values.dir === "string" ? values.dir : process.cwd());
+  const warnSizeKb =
+    typeof values["warn-size"] === "string"
+      ? Number(values["warn-size"])
+      : (fileConfig.warnSizeKb ?? 0);
+  if (Number.isNaN(warnSizeKb) || warnSizeKb < 0) {
+    console.error(pc.red(`Error: --warn-size must be a non-negative number.`));
+    return 1;
+  }
 
   const result = auditAssets({
     rootDir,
-    assetDirs: splitCsv(values.assets),
-    extensions: splitCsv(values.ext),
-    ignore: splitCsv(values.ignore),
-    detectDuplicates: Boolean(values.duplicates),
+    assetDirs: splitCsv(values.assets) ?? fileConfig.assetDirs,
+    extensions: splitCsv(values.ext) ?? fileConfig.extensions,
+    ignore: splitCsv(values.ignore) ?? fileConfig.ignore,
+    ignoreDirs: fileConfig.ignoreDirs,
+    respectGitignore: fileConfig.respectGitignore,
+    detectDuplicates: Boolean(values.duplicates || fileConfig.detectDuplicates),
+    checkBroken: Boolean(values["check-broken"] || fileConfig.checkBroken),
+    warnSizeKb,
   });
 
   if (format === "json") {

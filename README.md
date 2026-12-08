@@ -48,6 +48,8 @@ Tip: Run with --delete --dry-run to preview cleanup, or --delete to remove unuse
 | `--ext <exts>` | Comma-separated asset extensions (e.g. `.png,.svg,.webp`) | common media |
 | `--ignore <items>` | Comma-separated filenames or path substrings to ignore | implicit icons |
 | `--duplicates` | Detect byte-identical duplicate assets via SHA-256 | `false` |
+| `--check-broken` | Flag static local asset references in code that do not exist on disk | `false` |
+| `--warn-size <kb>` | Warn on assets larger than this size in KB | `0` (off) |
 | `--delete` | Delete confirmed unused assets (skips potentially dynamic) | `false` |
 | `--dry-run` | Preview `--delete` without touching disk | `false` |
 | `--force` | Include potentially dynamic assets when using `--delete` | `false` |

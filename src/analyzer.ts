@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { findAssets } from "./assetFinder.js";
+import { DEFAULT_ASSET_EXTENSIONS, findAssets } from "./assetFinder.js";
 import { scanReferences } from "./referenceScanner.js";
 import type {
   AssetAuditOptions,
@@ -90,14 +90,25 @@ export function auditAssets(options: AssetAuditOptions = {}): AssetAuditResult {
     respectGitignore: options.respectGitignore,
   });
 
-  const { scannedSourceFiles, referencesByAsset, dynamicPatterns } = scanReferences(
-    rootDir,
-    assets,
-    {
-      ignoreDirs: options.ignoreDirs,
-      respectGitignore: options.respectGitignore,
-    }
-  );
+  const assetExtSet = options.extensions
+    ? new Set(
+        options.extensions.map((e) =>
+          e.startsWith(".") ? e.toLowerCase() : `.${e.toLowerCase()}`
+        )
+      )
+    : DEFAULT_ASSET_EXTENSIONS;
+
+  const {
+    scannedSourceFiles,
+    referencesByAsset,
+    dynamicPatterns,
+    brokenReferences,
+  } = scanReferences(rootDir, assets, {
+    ignoreDirs: options.ignoreDirs,
+    respectGitignore: options.respectGitignore,
+    checkBroken: options.checkBroken,
+    assetExtensions: assetExtSet,
+  });
 
   const used: UsedAsset[] = [];
   const unused: AssetFile[] = [];
@@ -127,6 +138,13 @@ export function auditAssets(options: AssetAuditOptions = {}): AssetAuditResult {
   potentiallyDynamic.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
 
   const duplicates = options.detectDuplicates ? findDuplicateAssets(assets) : [];
+  const warnSizeKb = options.warnSizeKb ?? 0;
+  const oversized =
+    warnSizeKb > 0
+      ? assets
+          .filter((a) => a.size > warnSizeKb * 1024)
+          .sort((a, b) => b.size - a.size || a.path.localeCompare(b.path))
+      : [];
 
   const totalAssetBytes = assets.reduce((sum, a) => sum + a.size, 0);
   const totalUnusedBytes = unused.reduce((sum, a) => sum + a.size, 0);
@@ -141,6 +159,9 @@ export function auditAssets(options: AssetAuditOptions = {}): AssetAuditResult {
     unused,
     potentiallyDynamic,
     duplicates,
+    brokenReferences,
+    oversized,
+    warnSizeKb,
     totalUnusedBytes,
     totalDuplicateWastedBytes,
   };

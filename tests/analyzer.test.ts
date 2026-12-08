@@ -49,4 +49,31 @@ export const getIcon = (name: string) => \`/icons/\${name}.svg\`;
     ]);
     expect(result.totalDuplicateWastedBytes).toBe(10);
   });
+
+  it("detects broken local asset references and oversized assets", () => {
+    writeFileSync(join(tempDir, "public", "images", "valid.png"), "ok");
+    writeFileSync(join(tempDir, "public", "images", "huge.webp"), "x".repeat(3072)); // 3 KB
+    writeFileSync(
+      join(tempDir, "src", "Page.tsx"),
+      `
+const ok = "/images/valid.png";
+const big = "/images/huge.webp";
+const remote = "https://cdn.example.com/nope.png";
+const missingRoot = "/images/does-not-exist.png";
+const missingRel = "./missing-local.svg";
+`
+    );
+
+    const result = auditAssets({
+      rootDir: tempDir,
+      checkBroken: true,
+      warnSizeKb: 2,
+    });
+
+    expect(result.brokenReferences).toEqual([
+      { reference: "/images/does-not-exist.png", file: "src/Page.tsx", line: 5 },
+      { reference: "./missing-local.svg", file: "src/Page.tsx", line: 6 },
+    ]);
+    expect(result.oversized.map((a) => a.path)).toEqual(["public/images/huge.webp"]);
+  });
 });

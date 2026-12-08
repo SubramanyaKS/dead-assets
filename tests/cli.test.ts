@@ -74,4 +74,26 @@ describe("dead-assets CLI E2E", () => {
     expect(runCli(["--dir", tempDir, "--delete"])).toBe(0);
     expect(existsSync(deadPath)).toBe(false);
   });
+
+  it("reads .dead-assets.json config and fails --ci on broken references", () => {
+    writeFileSync(
+      join(tempDir, ".dead-assets.json"),
+      JSON.stringify({ checkBroken: true, warnSizeKb: 1 })
+    );
+    writeFileSync(join(tempDir, "public", "images", "heavy.png"), "x".repeat(2048));
+    writeFileSync(
+      join(tempDir, "src", "App.tsx"),
+      `
+const a = "/images/heavy.png";
+const b = "/images/missing-404.png";
+`
+    );
+
+    expect(runCli(["--dir", tempDir, "--ci"])).toBe(1);
+
+    const out = logSpy.mock.calls.map((c: unknown[]) => String(c[0])).join("\n");
+    expect(out).toContain("Broken Asset References");
+    expect(out).toContain("/images/missing-404.png");
+    expect(out).toContain("Oversized Assets");
+  });
 });

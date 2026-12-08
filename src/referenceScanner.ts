@@ -1,7 +1,17 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, relative, resolve } from "node:path";
-import { DEFAULT_IGNORE_DIRS, loadGitignoreDirs } from "./assetFinder.js";
-import type { AssetFile, DynamicPatternMatch, ScanReferencesOptions, ScanReferencesResult } from "./types.js";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import {
+  DEFAULT_ASSET_EXTENSIONS,
+  DEFAULT_IGNORE_DIRS,
+  loadGitignoreDirs,
+} from "./assetFinder.js";
+import type {
+  AssetFile,
+  BrokenAssetReference,
+  DynamicPatternMatch,
+  ScanReferencesOptions,
+  ScanReferencesResult,
+} from "./types.js";
 
 export const DEFAULT_SOURCE_EXTENSIONS = new Set([
   ".js",
@@ -80,7 +90,64 @@ export function extractDynamicPatterns(
   return matches;
 }
 
+function getLineNumber(source: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
 
+/**
+ * Extracts static local asset paths (e.g. "/images/hero.png", "./logo.svg", url("../bg.webp"))
+ * and checks whether they exist on disk relative to the file, `public/`, `static/`, or `rootDir`.
+ */
+export function findBrokenReferencesInContent(
+  content: string,
+  relFile: string,
+  absFile: string,
+  absRoot: string,
+  assetExtensions: Set<string> = DEFAULT_ASSET_EXTENSIONS
+): BrokenAssetReference[] {
+  const broken: BrokenAssetReference[] = [];
+  const seen = new Set<string>();
+  const fileDir = dirname(absFile);
+
+  const refRegex =
+    /(?:["']((?:\.\.?\/|\/)[^"'\s${}]+?\.[a-z0-9]{2,5}(?:[?#][^"'\s]*)?)["']|url\(\s*["']?((?:\.\.?\/|\/)[^)"'\s${}]+?\.[a-z0-9]{2,5}(?:[?#][^)"'\s]*)?)["']?\s*\))/gi;
+
+  for (const match of content.matchAll(refRegex)) {
+    const rawRef = match[1] ?? match[2];
+    if (!rawRef || match.index === undefined) continue;
+    if (rawRef.startsWith("//")) continue;
+
+    const cleanPath = rawRef.split(/[?#]/)[0] ?? rawRef;
+    const ext = extname(cleanPath).toLowerCase();
+    if (!assetExtensions.has(ext)) continue;
+
+    let exists = false;
+    if (cleanPath.startsWith("./") || cleanPath.startsWith("../")) {
+      exists = existsSync(resolve(fileDir, cleanPath));
+    } else if (cleanPath.startsWith("/")) {
+      const stripped = cleanPath.replace(/^\/+/, "");
+      exists =
+        existsSync(resolve(absRoot, "public", stripped)) ||
+        existsSync(resolve(absRoot, "static", stripped)) ||
+        existsSync(resolve(absRoot, stripped));
+    }
+
+    if (!exists) {
+      const line = getLineNumber(content, match.index);
+      const dedupeKey = `${relFile}:${line}:${rawRef}`;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        broken.push({ reference: rawRef, file: relFile, line });
+      }
+    }
+  }
+
+  return broken;
+}
 
 /**
  * Walks source files in `rootDir` and records which files reference each discovered asset.
@@ -106,6 +173,7 @@ export function scanReferences(
 
   const referencesByAsset = new Map<string, string[]>();
   const dynamicPatterns: DynamicPatternMatch[] = [];
+  const brokenReferences: BrokenAssetReference[] = [];
   let scannedSourceFiles = 0;
 
   function getMatchTokens(asset: AssetFile): string[] {
@@ -160,6 +228,19 @@ export function scanReferences(
         if (dyn.length > 0) {
           dynamicPatterns.push(...dyn);
         }
+
+        if (options.checkBroken) {
+          const broken = findBrokenReferencesInContent(
+            content,
+            relFile,
+            fullPath,
+            absRoot,
+            options.assetExtensions ?? DEFAULT_ASSET_EXTENSIONS
+          );
+          if (broken.length > 0) {
+            brokenReferences.push(...broken);
+          }
+        }
       }
     }
   }
@@ -170,5 +251,6 @@ export function scanReferences(
     scannedSourceFiles,
     referencesByAsset,
     dynamicPatterns,
+    brokenReferences,
   };
 }

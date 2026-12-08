@@ -7,8 +7,10 @@ export {
   DEFAULT_IMPLICIT_ASSETS,
 } from "./assetFinder.js";
 export { deleteUnusedAssets } from "./cleaner.js";
+export { loadConfig, CONFIG_FILE_NAME } from "./config.js";
 export {
   extractDynamicPatterns,
+  findBrokenReferencesInContent,
   scanReferences,
   DEFAULT_SOURCE_EXTENSIONS,
 } from "./referenceScanner.js";
@@ -23,6 +25,8 @@ export type {
   AssetAuditOptions,
   AssetAuditResult,
   AssetFile,
+  BrokenAssetReference,
+  DeadAssetsConfig,
   DeleteOptions,
   DeleteResult,
   DuplicateGroup,
