@@ -1,6 +1,6 @@
 {
   "name": "@subramanyaks/dead-assets",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-dependency CLI and library to detect unused images, SVGs, fonts, media files, and duplicate assets in frontend projects.",
   "type": "module",
   "publishConfig": {
